@@ -29,7 +29,9 @@ loft status <id>                # that loft (--json for scripts)
 loft list                       # every loft that's up
 loft down <id>                  # remove only that one (loft down --all: every one)
 ```
-A loft already up at another size is refused (exit 4) rather than reused at the wrong size.
+A loft already up at another size is refused (exit 4) rather than reused at the wrong size. Sizes go from 240x240, so a phone screen (`loft up 390x844 --new`) is its real size.
+
+Your Mac takes only a few displays at once, counting its own and any monitor; an M4 took two lofts beside one monitor. So remove a loft as soon as you're done with it. When there's no room, `up` names the lofts that are up and who made them.
 
 `--owner <pid>` ties a loft to a process: when that process ends, however it ends, the loft goes too. perch uses it for the lofts it makes itself (`new_tab {url, loft:"1280x800"}`), so an agent never has to clean up. An owned loft also goes by itself 30 seconds after its last window closes. `--label <text>` notes who made it, and `loft list` shows it.
 

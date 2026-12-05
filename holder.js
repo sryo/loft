@@ -62,13 +62,16 @@ function run(argv) {
   // Read before the display exists: while macOS takes a new display in, this read waits on it.
   const main = $.CGDisplayBounds($.CGMainDisplayID());
 
+  const MIN_MM = 150;
   const desc = $.CGVirtualDisplayDescriptor.alloc.init;
   desc.setDispatchQueue($.NSOperationQueue.mainQueue.underlyingQueue);
   desc.name = $("loft");
   desc.maxPixelsWide = w;
   desc.maxPixelsHigh = h;
-  // About 96 dpi, so macOS picks 1x and the window keeps its CSS size.
-  desc.sizeInMillimeters = { width: Math.round(w * 25.4 / 96), height: Math.round(h * 25.4 / 96) };
+  // About 96 dpi, so macOS picks 1x and the window keeps its CSS size. A side under
+  // about 95mm makes macOS pick 2x instead (live: 320x568 came up 160x284), so each
+  // side is at least MIN_MM.
+  desc.sizeInMillimeters = { width: Math.max(MIN_MM, Math.round(w * 25.4 / 96)), height: Math.max(MIN_MM, Math.round(h * 25.4 / 96)) };
   desc.vendorID = 0x6c66;
   desc.productID = 0x7466;
   desc.serialNum = Number(argv[2]) || 1;

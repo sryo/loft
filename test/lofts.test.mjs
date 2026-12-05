@@ -137,7 +137,7 @@ test("A2: with --json an error is {ok:false, code, error} on stdout", (t) => {
   const { run } = setup(t);
   let r = run("up", "big", "--json");
   assert.equal(r.status, 2);
-  assert.deepEqual(JSON.parse(r.stdout), { ok: false, code: "bad_size", error: "size must be WIDTHxHEIGHT, from 640x480 to 5120x2880 (got big)" });
+  assert.deepEqual(JSON.parse(r.stdout), { ok: false, code: "bad_size", error: "size must be WIDTHxHEIGHT, from 240x240 to 5120x2880 (got big)" });
   run("up", "1280x800", "--id", "a");
   r = run("up", "1024x768", "--id", "a", "--json");
   assert.equal(r.status, 4);

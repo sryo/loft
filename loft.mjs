@@ -67,7 +67,7 @@ const live = () => ids().map((id) => [id, current(id)]).filter(([, s]) => s);
 function parseSize(arg) {
   const m = /^(\d+)x(\d+)$/.exec(arg);
   const w = m && Number(m[1]), h = m && Number(m[2]);
-  if (!m || w < 640 || h < 480 || w > 5120 || h > 2880) fail("bad_size", `size must be WIDTHxHEIGHT, from 640x480 to 5120x2880 (got ${arg})`, 2);
+  if (!m || w < 240 || h < 240 || w > 5120 || h > 2880) fail("bad_size", `size must be WIDTHxHEIGHT, from 240x240 to 5120x2880 (got ${arg})`, 2);
   return [w, h];
 }
 
@@ -129,6 +129,14 @@ async function up(id, sizeArg, asJson, owner, label) {
   });
   if (!answer?.ok) {
     try { process.kill(child.pid, "SIGKILL"); } catch {}
+    // macOS takes only a few displays at once (live, M4: the built-in, an external
+    // and two lofts); past that it adds none, or the holder never answers. With
+    // lofts up, that is the likely cause, and freeing one is the fix.
+    const others = live().filter(([o]) => o !== id);
+    if (others.length) {
+      const n = others.length, list = others.map(([o, l]) => `${o} ${l.w}x${l.h}${by(l) ? ` (${by(l)})` : ""}`).join(", ");
+      fail("display_limit", `macOS took no more displays; ${n} loft${n > 1 ? "s are" : " is"} up: ${list}. Take down one that is done (loft down ${others[0][0]}), or retry when one goes`);
+    }
     fail(answer ? "display_failed" : "holder_timeout", answer ? `could not add the display: ${answer.error}` : `the holder did not answer within ${WAIT_MS}ms; stopped it`);
   }
   // A loft is the size asked for or nothing (holder.js sets the mode; this is the check).
