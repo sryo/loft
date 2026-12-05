@@ -3,7 +3,7 @@
 // external and two lofts), so a loft left up keeps another from coming up.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -17,8 +17,15 @@ function setup(t) {
   const env = { ...process.env, LOFT_HOME: home, LOFT_HOLDER: JSON.stringify(["node", FAKE]), LOFT_WAIT_MS: "1500", LOFT_WAKE: JSON.stringify(["true"]) };
   const run = (mode, ...args) => spawnSync("node", [join(ROOT, "loft.mjs"), ...args], { env: { ...env, FAKE_HOLDER: mode }, encoding: "utf8" });
   t.after(() => { run("ok", "down", "--all"); rmSync(home, { recursive: true, force: true }); });
-  return { home, run };
+  // An up that runs in the background, as an agent's call that waits.
+  const start = (mode, ...args) => new Promise((resolve) => {
+    const t0 = Date.now(), c = spawn("node", [join(ROOT, "loft.mjs"), ...args], { env: { ...env, FAKE_HOLDER: mode } });
+    let out = ""; c.stdout.on("data", (d) => (out += d));
+    c.on("exit", (code) => resolve({ code, o: JSON.parse(out), ms: Date.now() - t0 }));
+  });
+  return { home, run, start };
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test("P1: a phone-sized loft comes up at the size asked", (t) => {
   const { run } = setup(t);
@@ -59,4 +66,42 @@ test("D1: with lofts up, a display macOS won't add is display_limit, naming them
 test("D1: with no loft up, a failing display is still display_failed", (t) => {
   const { run } = setup(t);
   assert.equal(JSON.parse(run("fail", "up", "--json").stdout).code, "display_failed");
+});
+
+test("W1: up --wait waits for a loft to go, then comes up", async (t) => {
+  const { run, start } = setup(t);
+  assert.equal(run("ok", "up", "1280x800", "--id", "busy").status, 0);
+  const waiting = start("cap1", "up", "1280x800", "--new", "--wait", "10", "--json");
+  await sleep(800);
+  run("ok", "down", "busy");
+  const { code, o, ms } = await waiting;
+  assert.equal(code, 0, JSON.stringify(o));
+  assert.equal(o.up, true);
+  assert.ok(ms >= 800 && ms < 6000, `took ${ms}ms`);
+});
+
+test("W2: up --wait that runs out is display_limit, saying how long it waited and which lofts hold the displays", async (t) => {
+  const { run, start } = setup(t);
+  assert.equal(run("ok", "up", "1280x800", "--id", "busy", "--label", "Documents").status, 0);
+  const { code, o, ms } = await start("cap1", "up", "1280x800", "--new", "--wait", "1", "--json");
+  assert.equal(code, 1);
+  assert.equal(o.code, "display_limit");
+  assert.match(o.error, /^macOS took no more displays and none went in 1s; 1 loft is up: busy 1280x800 \(Documents\)/);
+  assert.ok(ms >= 1000, `gave up after ${ms}ms`);
+});
+
+test("W3: two ups waiting at once: the loft that goes lets one through, the other keeps waiting", async (t) => {
+  const { run, start } = setup(t);
+  assert.equal(run("ok", "up", "1280x800", "--id", "busy").status, 0);
+  const a = start("cap1", "up", "1280x800", "--new", "--wait", "4", "--json");
+  const b = start("cap1", "up", "1280x800", "--new", "--wait", "4", "--json");
+  await sleep(800);
+  run("ok", "down", "busy");
+  const rs = await Promise.all([a, b]);
+  assert.deepEqual(rs.map((r) => r.o.up === true ? "up" : r.o.code).sort(), ["display_limit", "up"], JSON.stringify(rs.map((r) => r.o)));
+});
+
+test("W4: --wait takes whole seconds up to 600", (t) => {
+  const { run } = setup(t);
+  for (const w of ["-1", "x", "601"]) assert.equal(JSON.parse(run("ok", "up", "--wait", w, "--json").stdout).code, "bad_wait", w);
 });

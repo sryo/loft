@@ -16,7 +16,7 @@ const HOME = process.env.LOFT_HOME || join(homedir(), "Library", "Application Su
 const LOFTS = join(HOME, "lofts");
 const HOLDER = process.env.LOFT_HOLDER ? JSON.parse(process.env.LOFT_HOLDER) : ["osascript", "-l", "JavaScript", join(ROOT, "holder.js")];
 const WAIT_MS = Number(process.env.LOFT_WAIT_MS || 5000);
-const USAGE = "usage: loft up [WIDTHxHEIGHT] [--id <name> | --new] [--owner <pid>] [--label <text>] | status [<name>] | list | down [<name> | --all] (--json on up, status and list)";
+const USAGE = "usage: loft up [WIDTHxHEIGHT] [--id <name> | --new] [--owner <pid>] [--label <text>] [--wait <seconds>] | status [<name>] | list | down [<name> | --all] (--json on up, status and list)";
 // What holder.js sets on the display; AGENTS.md documents it as stable.
 const IDENTITY = { vendor: 0x6c66, product: 0x7466, name: "loft" };
 const DEFAULT = "default";
@@ -94,8 +94,9 @@ async function lock() {
     if (Date.now() - began > LOCK_WAIT_MS) fail("busy", "another loft up is still running; retry");
     await new Promise((r) => setTimeout(r, 50));
   }
-  process.on("exit", () => { try { rmdirSync(LOCK); } catch {} });
+  process.on("exit", unlock);
 }
+function unlock() { try { rmdirSync(LOCK); } catch {} }
 
 async function up(id, sizeArg, asJson, owner, label) {
   const [w, h] = parseSize(sizeArg ?? "1920x1200");
@@ -133,10 +134,7 @@ async function up(id, sizeArg, asJson, owner, label) {
     // and two lofts); past that it adds none, or the holder never answers. With
     // lofts up, that is the likely cause, and freeing one is the fix.
     const others = live().filter(([o]) => o !== id);
-    if (others.length) {
-      const n = others.length, list = others.map(([o, l]) => `${o} ${l.w}x${l.h}${by(l) ? ` (${by(l)})` : ""}`).join(", ");
-      fail("display_limit", `macOS took no more displays; ${n} loft${n > 1 ? "s are" : " is"} up: ${list}. Take down one that is done (loft down ${others[0][0]}), or retry when one goes`);
-    }
+    if (others.length) return { limit: others };
     fail(answer ? "display_failed" : "holder_timeout", answer ? `could not add the display: ${answer.error}` : `the holder did not answer within ${WAIT_MS}ms; stopped it`);
   }
   // A loft is the size asked for or nothing (holder.js sets the mode; this is the check).
@@ -150,6 +148,11 @@ async function up(id, sizeArg, asJson, owner, label) {
   mkdirSync(dirname(file(id)), { recursive: true });
   writeFileSync(file(id), JSON.stringify(state));
   console.log(asJson ? JSON.stringify(json(id, state)) : line(id, state));
+}
+
+function failLimit(others, waited) {
+  const n = others.length, list = others.map(([o, l]) => `${o} ${l.w}x${l.h}${by(l) ? ` (${by(l)})` : ""}`).join(", ");
+  fail("display_limit", `macOS took no more displays${waited ? ` and none went in ${waited}s` : ""}; ${n} loft${n > 1 ? "s are" : " is"} up: ${list}. Take down one that is done (loft down ${others[0][0]}), or retry with --wait <seconds>`);
 }
 
 async function down(id) {
@@ -168,12 +171,13 @@ const args = process.argv.slice(2);
 const asJson = args.includes("--json");
 const all = args.includes("--all");
 const fresh = args.includes("--new");
-let named = null, owner = null, label = null;
+let named = null, owner = null, label = null, wait = null;
 const rest = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--id") { named = args[++i] ?? ""; continue; }
   if (args[i] === "--owner") { owner = args[++i] ?? ""; continue; }
   if (args[i] === "--label") { label = args[++i] ?? ""; continue; }
+  if (args[i] === "--wait") { wait = args[++i] ?? ""; continue; }
   if (["--json", "--all", "--new"].includes(args[i])) continue;
   rest.push(args[i]);
 }
@@ -190,9 +194,19 @@ if (cmd === "up") {
     owner = pid;
   }
   if (label != null && !LABEL_RE.test(label)) fail("bad_label", `--label takes 1 to 40 of A-Z, a-z, 0-9, ".", "_" and "-" (got "${label}")`, 2);
-  await lock();
-  if (named == null && fresh) { const have = new Set(ids()); let n = 1; while (have.has(`loft-${n}`)) n++; id = `loft-${n}`; }
-  await up(id, arg, asJson, owner, label);
+  if (wait != null && !(/^\d+$/.test(wait) && Number(wait) <= 600)) fail("bad_wait", `--wait takes whole seconds, 0 to 600 (got ${wait})`, 2);
+  // With --wait, a loft that hits macOS's display limit waits, outside the lock, for
+  // one of the lofts up to go, then tries again; ups waiting at once each get one turn per loft gone.
+  const deadline = Date.now() + Number(wait ?? 0) * 1000;
+  for (;;) {
+    await lock();
+    if (named == null && fresh) { const have = new Set(ids()); let n = 1; while (have.has(`loft-${n}`)) n++; id = `loft-${n}`; }
+    const r = await up(id, arg, asJson, owner, label);
+    if (!r) break;
+    unlock();
+    if (Date.now() >= deadline) failLimit(r.limit, wait != null ? Number(wait) : 0);
+    while (Date.now() < deadline && r.limit.every(([o]) => current(o))) await new Promise((res) => setTimeout(res, 250));
+  }
 } else if (cmd === "down") {
   if (all) for (const id of ids()) await down(id);
   else await down(arg == null ? DEFAULT : arg === DEFAULT ? DEFAULT : checkId(arg));
