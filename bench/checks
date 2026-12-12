@@ -1,2 +1,2 @@
-npm test
+when loft.mjs holder.js install.sh package.json SKILL.md test/*: npm test
 fium learn replay

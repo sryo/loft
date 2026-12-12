@@ -33,7 +33,7 @@ A loft already up at another size is refused (exit 4) rather than reused at the 
 
 Your Mac takes only a few displays at once, counting its own and any monitor; an M4 took two lofts beside one monitor. So remove a loft as soon as you're done with it. When there's no room, `up` names the lofts that are up and who made them; `--wait 60` waits up to a minute for one to go instead.
 
-`--owner <pid>` ties a loft to a process: when that process ends, however it ends, the loft goes too. perch uses it for the lofts it makes itself (`new_tab {url, loft:"1280x800"}`), so an agent never has to clean up. An owned loft also goes by itself 30 seconds after its last window closes. `--label <text>` notes who made it, and `loft list` shows it.
+`--owner <pid>` ties a loft to a process: when that process ends, however it ends, the loft goes too. Perch manages its own browser displays separately so it can reuse a parked window across sessions. An owned loft also goes by itself 30 seconds after its last window closes. `--label <text>` notes who made it, and `loft list` shows it.
 
 For scripts and agents, `--json` prints `{up, id, displayId, vendor, product, name, bounds}`, and `status` exits 3 when the loft is down. The loft's identity is stable: vendor `0x6c66`, product `0x7466`, and the `displayId` it reports while up. Its name is `"loft"`, though what macOS shows for it is unverified. Its record is `holder.json` in `~/Library/Application Support/loft` (`lofts/<id>.json` for a named one), and its bounds are the ones from `up`, which don't follow you rearranging displays. As in [rooms](https://github.com/sryo/rooms), names are a letter then up to 30 of a-z, 0-9 and -, sizes are `WIDTHxHEIGHT`, and with `--json` an error is `{ok:false, code, error}` on stdout.
 

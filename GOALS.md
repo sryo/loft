@@ -17,9 +17,10 @@ When two goals conflict, the higher one wins.
 ## How we know
 | Goal | Metric | Where | Run |
 |---|---|---|---|
-| 1 | user windows moved, foreground or cursor changes, displays left after a kill, points of the main display's border the loft shares (where the cursor can cross) | `bench/probe.mjs` | live: `node bench/probe.mjs` |
-| 2 | timer ticks per second on the loft over minimized, trusted click hits out of 10; ticks, frames per second, page visible and click hits with the screen locked and unlocked | `bench/probe.mjs` | live: `node bench/probe.mjs` |
-| 3 | holder memory, up and down time | `bench/probe.mjs` | live: `node bench/probe.mjs` |
+| 1 | `loft up`, `loft list`, `loft status`, `loft down` keep displays independent and clean up after exit | `test/cli.test.mjs`, `test/lofts.test.mjs` | `npm test` |
+| 1 | user windows moved, foreground or cursor changes, displays left after a kill, points of the main display's border the loft shares (where the cursor can cross) | `bench/probe.mjs` | live: `node bench/probe.mjs --yes` |
+| 2 | timer ticks per second on the loft over minimized, trusted click hits out of 10; ticks, frames per second, page visible and click hits with the screen locked and unlocked | `bench/probe.mjs` | live: `node bench/probe.mjs --yes` |
+| 3 | holder memory, up and down time | `bench/probe.mjs` | live: `node bench/probe.mjs --yes` |
 
 Caps: `all=ask quality=hard time=ask+10%`
 
