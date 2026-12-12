@@ -245,3 +245,11 @@ test("O4: ups at once each get their own id, serial and record", async (t) => {
   for (const g of got) assert.deepEqual([rec(g.id).w, rec(g.id).h], [g.bounds.w, g.bounds.h]);
   assert.equal(existsSync(join(home, "up.lock")), false, "the lock is released");
 });
+
+test("O1: refuse an owner the holder cannot monitor", (t) => {
+  const deny = 'process.kill = () => { throw Object.assign(new Error("denied"), {code:"EPERM"}) }';
+  const { run } = setup(t, { NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(deny) });
+  const r = run("up", "1280x800", "--new", "--owner", "123", "--json");
+  assert.equal(JSON.parse(r.stdout).code, "bad_owner");
+  assert.equal(r.status, 2);
+});

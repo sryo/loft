@@ -189,8 +189,8 @@ if (cmd === "up") {
   if (owner != null) {
     const pid = /^[1-9]\d*$/.test(owner) ? Number(owner) : 0;
     let ok = pid > 0;
-    if (ok) try { process.kill(pid, 0); } catch (e) { ok = e.code === "EPERM"; }
-    if (!ok) fail("bad_owner", `--owner takes the pid of a running process (got ${owner})`, 2);
+    if (ok) try { process.kill(pid, 0); } catch { ok = false; }
+    if (!ok) fail("bad_owner", `--owner takes the pid of a running process loft can monitor (got ${owner})`, 2);
     owner = pid;
   }
   if (label != null && !LABEL_RE.test(label)) fail("bad_label", `--label takes 1 to 40 of A-Z, a-z, 0-9, ".", "_" and "-" (got "${label}")`, 2);
