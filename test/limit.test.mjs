@@ -105,3 +105,22 @@ test("W4: --wait takes whole seconds up to 600", (t) => {
   const { run } = setup(t);
   for (const w of ["-1", "x", "601"]) assert.equal(JSON.parse(run("ok", "up", "--wait", w, "--json").stdout).code, "bad_wait", w);
 });
+
+test("an owner exiting during --wait cannot start a loft when the slot frees", async (t) => {
+  const { home, run, start } = setup(t);
+  const owner = spawn("sleep", ["30"]);
+  t.after(() => owner.kill());
+  assert.equal(run("ok", "up", "--id", "busy").status, 0);
+  const waiting = start("cap1", "up", "--new", "--owner", String(owner.pid), "--wait", "5", "--json");
+  const seen = join(home, "at-limit");
+  for (let i = 0; i < 150 && !existsSync(seen); i++) await sleep(20);
+  assert.ok(existsSync(seen), "the owner was alive for the first launch");
+  const exited = new Promise(resolve => owner.once("exit", resolve));
+  owner.kill();
+  await exited;
+  assert.equal(run("ok", "down", "busy").status, 0);
+  const { code, o } = await waiting;
+  assert.equal(o.code, "bad_owner");
+  assert.equal(code, 2);
+  assert.deepEqual(JSON.parse(run("ok", "list", "--json").stdout), []);
+});

@@ -6,10 +6,11 @@ const [w, h, serial, owner] = process.argv.slice(2).map(Number);
 let mode = process.env.FAKE_HOLDER || "ok";
 // "cap1": macOS at its limit with one loft up: no display while another loft's record is there.
 if (mode === "cap1") {
-  const { readdirSync, existsSync } = await import("node:fs");
+  const { readdirSync, existsSync, writeFileSync } = await import("node:fs");
   const home = process.env.LOFT_HOME;
   let n = existsSync(home + "/holder.json") ? 1 : 0;
   try { n += readdirSync(home + "/lofts").filter((f) => f.endsWith(".json")).length; } catch {}
+  if (n) writeFileSync(home + "/at-limit", "");
   mode = n ? "fail" : "ok";
 }
 if (mode === "fail") { console.log(JSON.stringify({ ok: false, error: "CGVirtualDisplay returned no display" })); process.exit(1); }

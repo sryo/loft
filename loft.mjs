@@ -186,12 +186,10 @@ const [cmd, arg] = rest;
 if (cmd === "up") {
   let id = DEFAULT;
   if (named != null) id = checkId(named);
+  const badOwner = () => fail("bad_owner", `--owner takes the pid of a running process loft can monitor (got ${owner})`, 2);
   if (owner != null) {
-    const pid = /^[1-9]\d*$/.test(owner) ? Number(owner) : 0;
-    let ok = pid > 0;
-    if (ok) try { process.kill(pid, 0); } catch { ok = false; }
-    if (!ok) fail("bad_owner", `--owner takes the pid of a running process loft can monitor (got ${owner})`, 2);
-    owner = pid;
+    if (!/^[1-9]\d*$/.test(owner)) badOwner();
+    owner = Number(owner);
   }
   if (label != null && !LABEL_RE.test(label)) fail("bad_label", `--label takes 1 to 40 of A-Z, a-z, 0-9, ".", "_" and "-" (got "${label}")`, 2);
   if (wait != null && !(/^\d+$/.test(wait) && Number(wait) <= 600)) fail("bad_wait", `--wait takes whole seconds, 0 to 600 (got ${wait})`, 2);
@@ -200,6 +198,10 @@ if (cmd === "up") {
   const deadline = Date.now() + Number(wait ?? 0) * 1000;
   for (;;) {
     await lock();
+    // A display slot or the startup lock can outlive the waiting owner.
+    if (owner) {
+      try { process.kill(owner, 0); } catch { badOwner(); }
+    }
     if (named == null && fresh) { const have = new Set(ids()); let n = 1; while (have.has(`loft-${n}`)) n++; id = `loft-${n}`; }
     const r = await up(id, arg, asJson, owner, label);
     if (!r) break;

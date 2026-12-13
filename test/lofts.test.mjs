@@ -165,6 +165,7 @@ test("O1: a loft with an owner goes when the owner does", async (t) => {
 
 test("O1: an owner that isn't running starts nothing", (t) => {
   const { run } = setup(t);
+  assert.equal(JSON.parse(run("up", "--owner", "x", "--wait", "x", "--json").stdout).code, "bad_owner");
   for (const o of ["99999999", "x", "0"]) {
     const r = run("up", "1280x800", "--new", "--owner", o, "--json");
     assert.equal(r.status, 2, o);
