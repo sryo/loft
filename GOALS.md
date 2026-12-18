@@ -22,7 +22,7 @@ When two goals conflict, the higher one wins.
 | 2 | timer ticks per second on the loft over minimized, trusted click hits out of 10; ticks, frames per second, page visible and click hits with the screen locked and unlocked | `bench/probe.mjs` | live: `node bench/probe.mjs --yes` |
 | 3 | holder memory, up and down time | `bench/probe.mjs` | live: `node bench/probe.mjs --yes` |
 
-Caps: `all=ask quality=hard time=ask+10%`
+Caps: `all=ask quality=hard time=ask+10% loc=ask+10% bytes=ask+10%`
 
 ## Non-goals
 - Moving windows onto the loft. Whoever owns a window parks it there (perch for its own windows); loft only provides the screen.
