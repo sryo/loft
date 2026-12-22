@@ -21,6 +21,7 @@ When two goals conflict, the higher one wins.
 | 1 | user windows moved, foreground or cursor changes, displays left after a kill, points of the main display's border the loft shares (where the cursor can cross) | `bench/probe.mjs` | live: `node bench/probe.mjs --yes` |
 | 2 | timer ticks per second on the loft over minimized, trusted click hits out of 10; ticks, frames per second, page visible and click hits with the screen locked and unlocked | `bench/probe.mjs` | live: `node bench/probe.mjs --yes` |
 | 3 | holder memory, up and down time | `bench/probe.mjs` | live: `node bench/probe.mjs --yes` |
+| 3 | lines of code in loft, comments left out | `loft.mjs`, `holder.js` | `cat loft.mjs holder.js \| grep -vcE '^[[:space:]]*(//\|/?[*]\|$)'` |
 
 Caps: `all=ask quality=hard time=ask+10% loc=ask+10% bytes=ask+10%`
 
