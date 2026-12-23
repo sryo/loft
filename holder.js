@@ -85,14 +85,9 @@ function run(argv) {
   if (!display.applySettings(settings)) { say({ ok: false, error: "the display refused " + w + "x" + h }); return; }
 
   const id = display.displayID;
-  let b = null;
-  for (let i = 0; i < 40; i++) {
-    b = $.CGDisplayBounds(id);
-    if (b.size.width > 0) break;
-    b = null;
-    spin(0.05);
-  }
-  if (!b) { say({ ok: false, error: "the display never came online" }); return; }
+  let b = $.CGDisplayBounds(id);
+  for (let i = 0; i < 40 && !b.size.width; i++) { spin(0.05); b = $.CGDisplayBounds(id); }
+  if (!b.size.width) { say({ ok: false, error: "the display never came online" }); return; }
   // macOS puts a new display beside the main one, sharing a long edge the cursor
   // crosses. Displays must touch, so the loft goes where they touch least: the
   // main display's bottom-left corner, below and to its left, away from the menu

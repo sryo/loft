@@ -25,6 +25,8 @@ const ID_RE = /^[a-z][a-z0-9-]{0,30}$/;
 // Who made the loft, in its maker's words (perch: its project folder); shown by list and status.
 const LABEL_RE = /^[A-Za-z0-9._-]{1,40}$/;
 const by = (s) => [s.label, s.owner ? `owner pid ${s.owner}` : null].filter(Boolean).join(", ");
+const brief = (lofts) => lofts.map(([id, s]) => `${id} ${s.w}x${s.h}${by(s) ? ` (${by(s)})` : ""}`).join(", ");
+const title = (id) => (id === DEFAULT ? "loft" : `loft ${id}`);
 
 // With --json an error is {ok:false, code, error} on stdout, as rooms prints it.
 const fail = (code, msg, exit = 1) => {
@@ -33,7 +35,7 @@ const fail = (code, msg, exit = 1) => {
   process.exit(exit);
 };
 const file = (id) => (id === DEFAULT ? join(HOME, "holder.json") : join(LOFTS, `${id}.json`));
-const line = (id, s) => `${id === DEFAULT ? "loft" : `loft ${id}`} is up: ${s.w}x${s.h} at ${s.x},${s.y} (display ${s.displayId})`;
+const line = (id, s) => `${title(id)} is up: ${s.w}x${s.h} at ${s.x},${s.y} (display ${s.displayId})`;
 const json = (id, s) => (s
   ? { up: true, id, displayId: s.displayId, ...IDENTITY, bounds: { x: s.x, y: s.y, w: s.w, h: s.h }, ...(s.label ? { label: s.label } : {}) }
   : { up: false, id, displayId: null, ...IDENTITY, bounds: null });
@@ -42,6 +44,8 @@ function checkId(id) {
   if (id === DEFAULT || !ID_RE.test(id ?? "")) fail("bad_id", `id must be 1 to 31 of a-z, 0-9 and -, starting with a letter, and not "${DEFAULT}" (got "${id ?? ""}")`, 2);
   return id;
 }
+
+const pick = (arg) => (arg == null || arg === DEFAULT ? DEFAULT : checkId(arg));
 
 function isHolder(s) {
   const r = spawnSync("ps", ["-o", "command=", "-p", String(s.pid)], { encoding: "utf8" });
@@ -151,8 +155,8 @@ async function up(id, sizeArg, asJson, owner, label) {
 }
 
 function failLimit(others, waited) {
-  const n = others.length, list = others.map(([o, l]) => `${o} ${l.w}x${l.h}${by(l) ? ` (${by(l)})` : ""}`).join(", ");
-  fail("display_limit", `macOS took no more displays${waited ? ` and none went in ${waited}s` : ""}; ${n} loft${n > 1 ? "s are" : " is"} up: ${list}. Take down one that is done (loft down ${others[0][0]}), or retry with --wait <seconds>`);
+  const n = others.length;
+  fail("display_limit", `macOS took no more displays${waited ? ` and none went in ${waited}s` : ""}; ${n} loft${n > 1 ? "s are" : " is"} up: ${brief(others)}. Take down one that is done (loft down ${others[0][0]}), or retry with --wait <seconds>`);
 }
 
 async function down(id) {
@@ -164,33 +168,26 @@ async function down(id) {
     if (isHolder(s)) try { process.kill(s.pid, "SIGKILL"); } catch {}
     rmSync(file(id), { force: true });
   }
-  console.log(`${id === DEFAULT ? "loft" : `loft ${id}`} is down`);
+  console.log(`${title(id)} is down`);
 }
 
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
-const all = args.includes("--all");
-const fresh = args.includes("--new");
-let named = null, owner = null, label = null, wait = null;
+// Each of these takes the argument after it.
+const opts = { "--id": null, "--owner": null, "--label": null, "--wait": null };
 const rest = [];
 for (let i = 0; i < args.length; i++) {
-  if (args[i] === "--id") { named = args[++i] ?? ""; continue; }
-  if (args[i] === "--owner") { owner = args[++i] ?? ""; continue; }
-  if (args[i] === "--label") { label = args[++i] ?? ""; continue; }
-  if (args[i] === "--wait") { wait = args[++i] ?? ""; continue; }
-  if (["--json", "--all", "--new"].includes(args[i])) continue;
-  rest.push(args[i]);
+  if (Object.hasOwn(opts, args[i])) opts[args[i]] = args[++i] ?? "";
+  else if (!["--json", "--all", "--new"].includes(args[i])) rest.push(args[i]);
 }
+const { "--id": named, "--label": label, "--wait": wait } = opts;
 const [cmd, arg] = rest;
 
 if (cmd === "up") {
-  let id = DEFAULT;
-  if (named != null) id = checkId(named);
-  const badOwner = () => fail("bad_owner", `--owner takes the pid of a running process loft can monitor (got ${owner})`, 2);
-  if (owner != null) {
-    if (!/^[1-9]\d*$/.test(owner)) badOwner();
-    owner = Number(owner);
-  }
+  let id = named == null ? DEFAULT : checkId(named);
+  const badOwner = () => fail("bad_owner", `--owner takes the pid of a running process loft can monitor (got ${opts["--owner"]})`, 2);
+  if (opts["--owner"] != null && !/^[1-9]\d*$/.test(opts["--owner"])) badOwner();
+  const owner = Number(opts["--owner"]);
   if (label != null && !LABEL_RE.test(label)) fail("bad_label", `--label takes 1 to 40 of A-Z, a-z, 0-9, ".", "_" and "-" (got "${label}")`, 2);
   if (wait != null && !(/^\d+$/.test(wait) && Number(wait) <= 600)) fail("bad_wait", `--wait takes whole seconds, 0 to 600 (got ${wait})`, 2);
   // With --wait, a loft that hits macOS's display limit waits, outside the lock, for
@@ -199,10 +196,8 @@ if (cmd === "up") {
   for (;;) {
     await lock();
     // A display slot or the startup lock can outlive the waiting owner.
-    if (owner) {
-      try { process.kill(owner, 0); } catch { badOwner(); }
-    }
-    if (named == null && fresh) { const have = new Set(ids()); let n = 1; while (have.has(`loft-${n}`)) n++; id = `loft-${n}`; }
+    if (owner) try { process.kill(owner, 0); } catch { badOwner(); }
+    if (named == null && args.includes("--new")) { const have = new Set(ids()); let n = 1; while (have.has(`loft-${n}`)) n++; id = `loft-${n}`; }
     const r = await up(id, arg, asJson, owner, label);
     if (!r) break;
     unlock();
@@ -210,17 +205,17 @@ if (cmd === "up") {
     while (Date.now() < deadline && r.limit.every(([o]) => current(o))) await new Promise((res) => setTimeout(res, 250));
   }
 } else if (cmd === "down") {
-  if (all) for (const id of ids()) await down(id);
-  else await down(arg == null ? DEFAULT : arg === DEFAULT ? DEFAULT : checkId(arg));
+  if (args.includes("--all")) for (const id of ids()) await down(id);
+  else await down(pick(arg));
 } else if (cmd === "status") {
-  const id = arg == null || arg === DEFAULT ? DEFAULT : checkId(arg);
+  const id = pick(arg);
   const s = current(id);
   if (asJson) { console.log(JSON.stringify(json(id, s))); if (!s) process.exitCode = 3; }
   else {
     // A bare status also names the other lofts up, so one an agent left isn't missed.
     const others = arg == null ? live().filter(([o]) => o !== DEFAULT) : [];
-    const also = others.length ? `; also up: ${others.map(([o, x]) => `${o} ${x.w}x${x.h}${by(x) ? ` (${by(x)})` : ""}`).join(", ")}; loft down <id> ends one` : "";
-    console.log((s ? line(id, s) : `${id === DEFAULT ? "loft" : `loft ${id}`} is down`) + also);
+    const also = others.length ? `; also up: ${brief(others)}; loft down <id> ends one` : "";
+    console.log((s ? line(id, s) : `${title(id)} is down`) + also);
   }
 } else if (cmd === "list") {
   const l = live();
