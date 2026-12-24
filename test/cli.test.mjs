@@ -213,3 +213,43 @@ test("K1: down wakes the display so the loft's display goes, and only when a lof
   await settle();
   assert.equal(wakes(s.home), 1);
 });
+
+// Removing a display while the screen sleeps makes macOS drop the built-in panel:
+// the next wake lights stand-ins and the user's screen stays black until a reboot.
+const sleeps = (home) => writeFileSync(join(home, "asleep"), "");
+const wakesUp = (home) => rmSync(join(home, "asleep"), { force: true });
+const until = async (f, ms = 3000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (f()) return true; await new Promise((r) => setTimeout(r, 30)); } return f(); };
+
+test("S1: down never ends a holder while the screen sleeps; the loft goes once it wakes", async (t) => {
+  const s = setup(t, { LOFT_DOWN_MS: "400" });
+  t.after(() => wakesUp(s.home));
+  s.run("up");
+  const pid = s.state().pid;
+  sleeps(s.home);
+  const r = s.run("down");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /goes once the screen wakes/);
+  assert.ok(alive(pid), "the holder is still up");
+  assert.ok(!existsSync(join(s.home, "blackout")));
+  wakesUp(s.home);
+  assert.ok(await until(() => !alive(pid)), "it went by itself");
+  assert.match(s.run("status").stdout, /loft is down/);
+});
+
+test("S1: a loft waiting to go is not handed out, and its name works again once it went", async (t) => {
+  const s = setup(t, { LOFT_DOWN_MS: "200" });
+  t.after(() => wakesUp(s.home));
+  s.run("up");
+  const pid = s.state().pid;
+  sleeps(s.home);
+  s.run("down");
+  const r = s.run("up", "--json");
+  assert.equal(r.status, 1);
+  assert.equal(JSON.parse(r.stdout).code, "leaving");
+  wakesUp(s.home);
+  await until(() => !alive(pid));
+  assert.equal(s.run("up").status, 0);
+  assert.ok(alive(s.state().pid), "the new holder isn't told to go by the old request");
+  await new Promise((res) => setTimeout(res, 200));
+  assert.ok(alive(s.state().pid));
+});

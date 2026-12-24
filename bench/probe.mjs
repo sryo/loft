@@ -156,22 +156,25 @@ try {
   await sleep(1000);
   const s3 = scene();
 
-  // Goal 1: a killed holder takes its display with it.
+  // Goal 1: a killed holder takes its display with it. Never behind the lock
+  // screen: the screen can sleep there at any moment, and a display that goes
+  // while it sleeps blacks out the user's own until a reboot.
   loft("up");
   const st2 = JSON.parse(readFileSync(join(homedir(), "Library", "Application Support", "loft", "holder.json"), "utf8"));
   const withLoft = scene().screens;
-  process.kill(st2.pid, "SIGKILL");
+  const kill = !screenState().locked;
+  if (kill) process.kill(st2.pid, "SIGKILL"); else loft("down");
   await sleep(1500);
   const s4 = scene();
   loft("status");
   const left = Math.max(0, s4.screens - s0.screens);
-  console.error(`probe: screens ${s0.screens} -> ${withLoft} with the loft -> ${s4.screens} after kill -9`);
+  console.error(`probe: screens ${s0.screens} -> ${withLoft} with the loft -> ${s4.screens} after ${kill ? "kill -9" : "down"}`);
 
   const winsMoved = moved(s0.wins, s1.wins) + moved(s2.wins, s3.wins) + moved(s3.wins, s4.wins);
   const focusMoved = focusChanges(s0, s1) + focusChanges(s2, s3) + clickFocus;
   metrics["user windows moved"] = m("count", "lower", [winsMoved]);
   metrics["foreground or cursor changes"] = m("count", "lower", [focusMoved]);
-  metrics["displays left after kill"] = m("count", "lower", [left]);
+  if (kill) metrics["displays left after kill"] = m("count", "lower", [left]);
   metrics["border shared with the main display"] = m("count", "lower", [sharedEdge]);
   metrics["loft over minimized ticks"] = m("quality", "higher", [visible.rate / Math.max(hidden.rate, 0.1)], { noisy: true });
   metrics["loft page visible"] = m("quality", "higher", [visible.vis === "visible" ? 1 : 0]);

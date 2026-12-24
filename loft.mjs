@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // loft: up, status, list and down for hidden displays. Each display lives in a
-// holder process (holder.js); this CLI starts it detached, records it and stops
-// it. The default loft is recorded in $LOFT_HOME/holder.json; a named one
+// holder process (holder.js); this CLI starts it detached, records it and asks
+// it to go. The default loft is recorded in $LOFT_HOME/holder.json; a named one
 // (--id) in $LOFT_HOME/lofts/<id>.json, with a display serial of its own so
-// macOS keeps them apart. A recorded pid is signalled only while its command
-// line still names the holder.
+// macOS keeps them apart. A record counts only while its pid's command line
+// still names the holder.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync, rmSync, rmdirSync, statSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, rmSync, rmdirSync, statSync, readdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,7 @@ const HOME = process.env.LOFT_HOME || join(homedir(), "Library", "Application Su
 const LOFTS = join(HOME, "lofts");
 const HOLDER = process.env.LOFT_HOLDER ? JSON.parse(process.env.LOFT_HOLDER) : ["osascript", "-l", "JavaScript", join(ROOT, "holder.js")];
 const WAIT_MS = Number(process.env.LOFT_WAIT_MS || 5000);
+const DOWN_MS = Number(process.env.LOFT_DOWN_MS || 8000);
 const USAGE = "usage: loft up [WIDTHxHEIGHT] [--id <name> | --new] [--owner <pid>] [--label <text>] [--wait <seconds>] | status [<name>] | list | down [<name> | --all] (--json on up, status and list)";
 // What holder.js sets on the display; AGENTS.md documents it as stable.
 const IDENTITY = { vendor: 0x6c66, product: 0x7466, name: "loft" };
@@ -35,6 +36,9 @@ const fail = (code, msg, exit = 1) => {
   process.exit(exit);
 };
 const file = (id) => (id === DEFAULT ? join(HOME, "holder.json") : join(LOFTS, `${id}.json`));
+// Asks the holder to end; it does once the screen is awake (holder.js).
+const leaveFile = (id) => file(id).replace(/json$/, "leave");
+const forget = (id) => { for (const f of [file(id), leaveFile(id)]) rmSync(f, { force: true }); };
 const line = (id, s) => `${title(id)} is up: ${s.w}x${s.h} at ${s.x},${s.y} (display ${s.displayId})`;
 const json = (id, s) => (s
   ? { up: true, id, displayId: s.displayId, ...IDENTITY, bounds: { x: s.x, y: s.y, w: s.w, h: s.h }, ...(s.label ? { label: s.label } : {}) }
@@ -57,7 +61,7 @@ function current(id) {
   let s;
   try { s = JSON.parse(readFileSync(file(id), "utf8")); } catch { return null; }
   if (isHolder(s)) return s;
-  rmSync(file(id), { force: true });
+  forget(id);
   return null;
 }
 
@@ -75,9 +79,8 @@ function parseSize(arg) {
   return [w, h];
 }
 
-// While the main display sleeps, macOS keeps a display whose holder has ended
-// until it wakes, and takes 12s to bring a new one up. Awake it does neither, a
-// locked screen included, so up and down wake it first.
+// A holder adds or removes its display only while the screen is awake (a locked
+// one too), so up and down wake it first.
 const WAKE = process.env.LOFT_WAKE ? JSON.parse(process.env.LOFT_WAKE) : ["caffeinate", "-u", "-t", "5"];
 function wake() {
   try { spawn(WAKE[0], WAKE.slice(1), { detached: true, stdio: "ignore" }).on("error", () => {}).unref(); } catch {}
@@ -106,6 +109,7 @@ async function up(id, sizeArg, asJson, owner, label) {
   const [w, h] = parseSize(sizeArg ?? "1920x1200");
   const s = current(id);
   if (s) {
+    if (existsSync(leaveFile(id))) fail("leaving", `${title(id)} is going once the screen wakes; use another --id, or retry then`);
     if (sizeArg != null && (s.w !== w || s.h !== h)) {
       fail("size_mismatch", id === DEFAULT
         ? `the loft is up at ${s.w}x${s.h}, not ${w}x${h}; use --id <name> for a loft of another size, or loft down first`
@@ -114,6 +118,7 @@ async function up(id, sizeArg, asJson, owner, label) {
     return console.log(asJson ? JSON.stringify(json(id, s)) : `${line(id, s)}, already up`);
   }
   wake();
+  forget(id);
   // macOS remembers a mode per display serial and brings a new display up in it
   // whenever that mode fits (live: serial 2, once 1280x800, made 1440x900 and
   // 1920x1200 come up 1280x800). So the serial comes from the size, plus a step
@@ -121,7 +126,7 @@ async function up(id, sizeArg, asJson, owner, label) {
   const taken = new Set(live().map(([, l]) => l.serial));
   let serial = w * 10000 + h;
   while (taken.has(serial)) serial += 100000000;
-  const child = spawn(HOLDER[0], [...HOLDER.slice(1), String(w), String(h), String(serial), ...(owner ? [String(owner)] : [])], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  const child = spawn(HOLDER[0], [...HOLDER.slice(1), String(w), String(h), String(serial), String(owner || 0), leaveFile(id)], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
   const answer = await new Promise((resolve) => {
     let buf = "";
     const t = setTimeout(() => resolve(null), WAIT_MS);
@@ -163,10 +168,11 @@ async function down(id) {
   const s = current(id);
   if (s) {
     wake();
-    try { process.kill(s.pid, "SIGTERM"); } catch {}
-    for (let i = 0; i < 60 && isHolder(s); i++) await new Promise((r) => setTimeout(r, 50));
-    if (isHolder(s)) try { process.kill(s.pid, "SIGKILL"); } catch {}
-    rmSync(file(id), { force: true });
+    writeFileSync(leaveFile(id), "");
+    for (const began = Date.now(); isHolder(s); await new Promise((r) => setTimeout(r, 50))) {
+      if (Date.now() - began > DOWN_MS) return console.log(`${title(id)} goes once the screen wakes`);
+    }
+    forget(id);
   }
   console.log(`${title(id)} is down`);
 }

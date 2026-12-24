@@ -1,11 +1,10 @@
 // The loft holder: adds a virtual display and keeps it while this osascript
-// lives, at the main display's bottom-left corner. Run as `osascript -l JavaScript holder.js WIDTH HEIGHT [SERIAL [OWNER]]`. It answers
-// one JSON line on stdout, then serves the main run loop until killed; the
-// display goes when the process does, however it ends. Given an OWNER pid, it
-// exits once that process is gone, taking the display with it. While it lives it
-// puts a cursor that strays onto the display back on the main one. It waits for
-// a sleeping main display to wake before adding its own, and wakes it when it
-// ends by itself.
+// lives, at the main display's bottom-left corner. Run as `osascript -l JavaScript
+// holder.js WIDTH HEIGHT [SERIAL [OWNER [LEAVE]]]`. It answers one JSON line on
+// stdout, then serves the main run loop; the display goes when the process does.
+// It ends itself once the OWNER pid is gone or a file is at the path LEAVE, and
+// only while the screen is awake (`awake`). While it lives it puts a cursor that
+// strays onto the display back on the main one.
 ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
 
@@ -25,6 +24,17 @@ function spin(seconds) {
     if (!e || e.isNil()) return;
     $.NSApp.sendEvent(e);
   }
+}
+
+// Whether the screen has been awake for a second. A display added or removed while
+// it sleeps, or as it wakes, makes macOS drop the built-in panel for stand-ins:
+// the wake lights those, and the user's screen stays black until a reboot. Asked
+// on every turn of the loop, so it knows when the screen last slept.
+function awake() {
+  const now = Date.now();
+  if ($.CGDisplayIsAsleep($.CGMainDisplayID())) { awake.from = Infinity; return false; }
+  if (awake.from === Infinity) awake.from = now + 1000;
+  return !awake.from || now >= awake.from;
 }
 
 // The cursor can still reach the loft through the corner the displays share.
@@ -55,9 +65,9 @@ function run(argv) {
   // No Dock icon, never activates.
   $.NSApplication.sharedApplication.setActivationPolicy($.NSApplicationActivationPolicyProhibited);
 
-  // loft.mjs wakes a sleeping display before it starts this; a display made while
-  // it still sleeps takes macOS 12s, so wait for the wake, 4s at most.
-  for (let i = 0; i < 80 && $.CGDisplayIsAsleep($.CGMainDisplayID()); i++) spin(0.05);
+  // loft.mjs wakes a sleeping screen before it starts this.
+  for (let i = 0; i < 60 && !awake(); i++) spin(0.05);
+  if (!awake()) { say({ ok: false, error: "the screen is asleep and didn't wake" }); return; }
 
   // Read before the display exists: while macOS takes a new display in, this read waits on it.
   const main = $.CGDisplayBounds($.CGMainDisplayID());
@@ -113,36 +123,31 @@ function run(argv) {
   say({ ok: true, displayId: id, x: b.origin.x, y: b.origin.y, w: b.size.width, h: b.size.height });
 
   globalThis.__loft = display;
-  const owner = Number(argv[3]) || 0;
+  const owner = Number(argv[3]) || 0, leave = argv[4];
   if (owner) ObjC.bindFunction("kill", ["int", ["int", "int"]]);
   // An owned loft is its owner's for the windows it parks there, so it also goes
   // once they are gone: EMPTY_MS after its last window left, or FIRST_MS after it
   // came up if none ever arrived. A loft with no owner stays until taken down.
   const EMPTY_MS = 30000, FIRST_MS = 120000;
-  let wait = 0.03, checked = Date.now(), looked = Date.now(), emptySince = Date.now(), seen = false;
+  let going = false, wait = 0.03, checked = Date.now(), looked = Date.now(), emptySince = Date.now(), seen = false;
   for (;;) {
     spin(wait);
     try { wait = fence(id); } catch (e) { wait = 0.25; }
+    const up = awake();
+    if (!going && leave) going = $.NSFileManager.defaultManager.fileExistsAtPath(leave);
+    if (going && up) return;
     if (!owner) continue;
     const now = Date.now();
-    if (now - checked >= 1000) { checked = now; if ($.kill(owner, 0) !== 0) return leave(); }
+    if (now - checked >= 1000) { checked = now; if ($.kill(owner, 0) !== 0) going = true; }
     if (now - looked >= 2000) {
       looked = now;
       let n = 1;
       try { n = windowsOn(id); } catch (e) {}
       if (n > 0) { seen = true; emptySince = 0; }
       else if (!emptySince) emptySince = now;
-      else if (now - emptySince >= (seen ? EMPTY_MS : FIRST_MS)) return leave();
+      else if (up && now - emptySince >= (seen ? EMPTY_MS : FIRST_MS)) return;
     }
   }
-}
-
-// macOS keeps the display of a holder that ended while the main display slept
-// until it wakes, so a holder ending by itself then wakes it on the way out.
-function leave() {
-  try {
-    if ($.CGDisplayIsAsleep($.CGMainDisplayID())) $.NSTask.launchedTaskWithLaunchPathArguments("/usr/bin/caffeinate", ["-u", "-t", "5"]);
-  } catch (e) {}
 }
 
 // How many ordinary windows (layer 0, any app's, hidden and minimized ones too)

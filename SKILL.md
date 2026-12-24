@@ -58,5 +58,6 @@ Every step ran live on this Mac, unlocked: 4s to a parked, shown window, with no
 | `size_mismatch` | A loft with that id is up at another size | Use `--new`, or another id |
 | `busy` | Another `loft up` is still running | Retry in a few seconds |
 | `holder_timeout` | macOS didn't bring the display up in 5s | Retry once; if it repeats, run `loft list` and tell the user |
+| `leaving` | The loft was taken down while the screen slept, and goes once it wakes | Use `--new`, or another id |
 | `display_failed` | macOS refused the display | A loft that size may be stuck: tell the user, don't retry in a loop |
 | `bad_owner` | The pid given to `--owner` isn't running | The app quit; launch it again |
