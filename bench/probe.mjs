@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { borrow } from "./apps.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PERCH = process.env.PERCH_DIR || join(homedir(), "Documents", "perch");
@@ -85,6 +86,7 @@ const s0 = scene();
 const screen0 = screenState();
 console.error(`probe: screen ${JSON.stringify(screen0)}`);
 let canary = null;
+const giveBack = [];
 try {
   // Goal 1 and 3: up.
   const u = loft("up");
@@ -101,6 +103,8 @@ try {
     + (st.y + st.h === mainB.y || st.y === mainB.y + mainB.h ? span(st.x, st.x + st.w, mainB.x, mainB.x + mainB.w) : 0);
   console.error(`probe: the loft at ${st.x},${st.y} shares ${sharedEdge} points of the main display's border`);
   const rss = Number(execFileSync("ps", ["-o", "rss=", "-p", String(st.pid)], { encoding: "utf8" })) / 1024;
+
+  for (const name of [TIMERS, BROWSER]) giveBack.push(await borrow(name, { jxa }));
 
   // Goal 2: timers in a Safari window on the loft, then the same window minimized.
   // The probe's window is found by its own URL, never by position: Safari's
@@ -196,6 +200,8 @@ try {
 } finally {
   if (sid) try { closeSafari(sid, sUrl); } catch {}
   if (wid) try { closeOwn(wid); } catch {}
+  await sleep(500);
+  for (const back of giveBack) try { back(); } catch {}
   perch?.close();
   loft("down");
   server.close();
